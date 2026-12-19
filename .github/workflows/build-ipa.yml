@@ -1,0 +1,59 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      team_id:
+        description: "Apple Team ID (10 characters). Leave blank on the first run."
+        required: false
+        default: ""
+      bundle_id:
+        description: "Bundle ID (must be unique to you)"
+        required: false
+        default: "com.zgoff.visionclaude"
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          ls /Applications | grep -i xcode
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Write Local.xcconfig
+        run: |
+          printf 'DEVELOPMENT_TEAM = %s\nPRODUCT_BUNDLE_IDENTIFIER = %s\n' "${{ inputs.team_id }}" "${{ inputs.bundle_id }}" > ClaudeVision/ios/Config/Local.xcconfig
+          cat ClaudeVision/ios/Config/Local.xcconfig
+
+      - name: Generate Xcode project
+        working-directory: ClaudeVision/ios
+        run: xcodegen generate
+
+      - name: Build (no code signing)
+        working-directory: ClaudeVision/ios
+        run: |
+          xcodebuild -project ClaudeVision.xcodeproj -scheme ClaudeVision \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          cd ClaudeVision/ios/build/Build/Products/Release-iphoneos
+          mkdir Payload
+          cp -R ClaudeVision.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/VisionClaude-unsigned.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VisionClaude-unsigned-ipa
+          path: VisionClaude-unsigned.ipa
